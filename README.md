@@ -30,7 +30,6 @@ Naming and tagging come from [`terraform-null-context`](https://github.com/rarin
 |------|---------|
 | terraform | `>= 0.13.0` |
 | aws | `>= 2.0` |
-| awsutils | `>= 0.11` |
 
 ## Examples
 
