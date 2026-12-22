@@ -76,37 +76,63 @@ resource "aws_iam_user_policy_attachment" "policies" {
   policy_arn = each.value
 }
 
-module "store_write" {
-  count   = local.ssm_enabled ? 1 : 0
-  source  = "cloudposse/ssm-parameter-store/aws"
-  version = "0.10.0"
-  context = module.context.legacy
-
-  ignore_value_changes = var.ssm_ignore_value_changes
-  parameter_write = concat([
+## SSM Parameter Store: the access key, the secret and, optionally, the SES SMTP password.
+## The for_each keys hold no secret; the secrets are looked up in local.ssm_values.
+locals {
+  ssm_parameters = local.ssm_enabled ? merge(
     {
-      name        = local.key_id_ssm_path
-      value       = aws_iam_access_key.default[0].id
-      type        = "SecureString"
-      overwrite   = true
-      description = "The AWS_ACCESS_KEY_ID for the ${local.username} user."
+      (local.key_id_ssm_path) = {
+        source      = "access_key_id"
+        description = "The AWS_ACCESS_KEY_ID for the ${local.username} user."
+      }
+      (local.secret_ssm_path) = {
+        source      = "secret_access_key"
+        description = "The AWS_SECRET_ACCESS_KEY for the ${local.username} user."
+      }
     },
-    {
-      name        = local.secret_ssm_path
-      value       = aws_iam_access_key.default[0].secret
-      type        = "SecureString"
-      overwrite   = true
-      description = "The AWS_SECRET_ACCESS_KEY for the ${local.username} user."
-    }], var.ssm_ses_smtp_password_enabled ? [
-    {
-      name        = local.smtp_password_ssm_path
-      value       = aws_iam_access_key.default[0].ses_smtp_password_v4
-      type        = "SecureString"
-      overwrite   = true
-      description = "The AWS_SECRET_ACCESS_KEY converted into an SES SMTP password for the ${local.username} user."
-    }] : []
-  )
-  additional_tag_map = {}
+    var.ssm_ses_smtp_password_enabled ? {
+      (local.smtp_password_ssm_path) = {
+        source      = "ses_smtp_password"
+        description = "The AWS_SECRET_ACCESS_KEY converted into an SES SMTP password for the ${local.username} user."
+      }
+    } : {}
+  ) : {}
+
+  ssm_values = local.ssm_enabled ? {
+    access_key_id     = aws_iam_access_key.default[0].id
+    secret_access_key = aws_iam_access_key.default[0].secret
+    ses_smtp_password = aws_iam_access_key.default[0].ses_smtp_password_v4
+  } : {}
+}
+
+resource "aws_ssm_parameter" "default" {
+  for_each = var.ssm_ignore_value_changes ? {} : local.ssm_parameters
+
+  name        = each.key
+  description = each.value.description
+  type        = "SecureString"
+  key_id      = var.ssm_kms_key_id
+  value       = local.ssm_values[each.value.source]
+  overwrite   = true
+  tags        = module.context.tags
+}
+
+## Same parameters, for when ssm_ignore_value_changes is true: the value is not updated after creation.
+## lifecycle ignore_changes cannot be conditional, so this is a second resource.
+resource "aws_ssm_parameter" "ignore_value_changes" {
+  for_each = var.ssm_ignore_value_changes ? local.ssm_parameters : {}
+
+  name        = each.key
+  description = each.value.description
+  type        = "SecureString"
+  key_id      = var.ssm_kms_key_id
+  value       = local.ssm_values[each.value.source]
+  overwrite   = true
+  tags        = module.context.tags
+
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 
 

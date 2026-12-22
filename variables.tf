@@ -99,4 +99,8 @@ variable "ssm_ses_smtp_password_enabled" {
   default     = false
 }
 
-
+variable "ssm_kms_key_id" {
+  type        = string
+  description = "ARN or ID of the KMS key that encrypts the SSM parameters. Null uses the default AWS managed key for SSM (alias/aws/ssm)"
+  default     = null
+}
